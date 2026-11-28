@@ -1,0 +1,20 @@
+{
+  "name": "two-color-weave-planner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "双色平织挂线图：录入格图与浮线上限，求解挂线最少方案并逐行登记实挂",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1",
+    "typescript": "~5.6",
+    "vite": "^6.4.6",
+    "vitest": "^2.1.9"
+  }
+}

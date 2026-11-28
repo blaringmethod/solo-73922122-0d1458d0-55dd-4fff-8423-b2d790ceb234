@@ -1,0 +1,8 @@
+services:
+  web:
+    build: .
+    image: two-color-weave-planner:latest
+    container_name: two-color-weave-planner
+    ports:
+      - "8080:80"
+    restart: unless-stopped
