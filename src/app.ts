@@ -5,12 +5,15 @@ import {
   clearActual,
   defaultState,
   derive,
+  hasHiddenRegistration,
+  hiddenSummary,
   loadState,
   registerRow,
   registeredCount,
   resizeGrid,
   saveState,
   setLimit,
+  syncVisibleDraft,
   toggleCell,
   toggleDraft,
   updateActual,
@@ -73,6 +76,26 @@ export function start(): void {
     });
   }
 
+  function renderHiddenNotice(): string {
+    const summary = hiddenSummary(state);
+    const parts: string[] = [];
+    if (summary.hiddenRows > 0 || summary.hiddenHooks > 0) {
+      const detail: string[] = [];
+      if (summary.hiddenRows > 0) detail.push(`${summary.hiddenRows} 行已登记实挂整行在图外`);
+      if (summary.hiddenHooks > 0) detail.push(`${summary.hiddenHooks} 个实挂点落在图外列`);
+      parts.push(
+        `<div class="banner banner-warn"><strong>格图之外还藏着登记数据：</strong>${detail.join(
+          '，',
+        )}。这些数据已暂时隐藏，不显示也不参与核对与排建议；请先放大格图（调大行数/每行数针）把它们接回来，再继续登记下一行。</div>`,
+      );
+    } else if (summary.hiddenCells) {
+      parts.push(
+        `<p class="hint hint-hidden">图外还留有已录入的格色，当前不显示也不参与核对与排建议；放大格图后会按原行列恢复。</p>`,
+      );
+    }
+    return parts.join('');
+  }
+
   function renderStatus(derived: ReturnType<typeof derive>, registered: number): string {
     const parts: string[] = [];
     if (derived.solve.feasible) {
@@ -130,11 +153,14 @@ export function start(): void {
           const legal = model.legalHooks.includes(c);
           const checked = shown.includes(c);
           const disabled = !isRegistered && !isNext;
+          // 已登记行的非法列：已勾选的实挂即使非法也允许取消，未勾选的非法列仍不可新挂
+          const controlDisabled =
+            disabled || (!legal && !(isRegistered && checked));
           return `<label class="hook-check${legal ? '' : ' hook-check-illegal'}" title="${
             legal ? '合法挂点' : '该列不是异色针缺口，不能挂'
           }">
             <input type="checkbox" data-action="hook" data-row="${r}" data-col="${c}"
-              ${checked ? 'checked' : ''} ${disabled || !legal ? 'disabled' : ''}/>
+              ${checked ? 'checked' : ''} ${controlDisabled ? 'disabled' : ''}/>
             <span>${c + 1}</span>
           </label>`;
         }).join('');
@@ -146,6 +172,7 @@ export function start(): void {
               ${plan ? `（建议 ${plan.count} 针）` : ''}
               <span class="hint-inline">勾选/取消即更正该行实挂，下方核对随之刷新</span></p>`;
         } else if (isNext) {
+          const blocked = hasHiddenRegistration(state);
           const suggestText = plan
             ? `建议挂点：${plan.hooks.length ? plan.hooks.map((c) => c + 1).join('、') + ' 列' : '本行为 0 挂'}`
             : '无可用建议';
@@ -153,7 +180,12 @@ export function start(): void {
             plan && !sameSet(plan.hooks, draft)
               ? '<span class="diff-tag">与建议不同，照录</span>'
               : '';
-          actionHtml = `
+          actionHtml = blocked
+            ? `
+            <p class="row-state row-state-next">下一行待织 · ${suggestText} ${diff}</p>
+            <p class="hint-inline hint-block">图外还有已登记行或实挂点，已暂停登记下一行；请先放大格图接回图外数据。</p>
+            <button class="btn btn-primary btn-small" disabled data-action="register" data-row="${r}">登记本行实挂</button>`
+            : `
             <p class="row-state row-state-next">下一行待织 · ${suggestText} ${diff}</p>
             <button class="btn btn-primary btn-small" data-action="register" data-row="${r}">登记本行实挂</button>`;
         } else {
@@ -205,6 +237,7 @@ export function start(): void {
       </section>
 
       ${renderStatus(derived, registered)}
+      ${renderHiddenNotice()}
 
       <section class="card">
         <h2>格图与挂线方案</h2>
@@ -266,7 +299,7 @@ export function start(): void {
         else next.push(c);
         next.sort((a, b) => a - b);
         updateActual(state, r, next);
-        state.drafts[r] = [...next];
+        syncVisibleDraft(state, r, next);
       } else if (r === registered) {
         toggleDraft(state, r, c);
       }

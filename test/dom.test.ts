@@ -136,4 +136,100 @@ describe('网页端到端操作（jsdom）', () => {
     expect(Number(limitInput.value)).toBe(2);
     expect(document.querySelectorAll('rect.cell').length).toBe(6);
   });
+
+  it('缩小格图后图外实挂隐藏且不报错，登记暂停并提示先放大，放大后恢复', () => {
+    // 8 行 × 6 针（满行数）：行 0 图案 AABBAA（缺口列 2、3），行 1 图案 ABA（缺口列 1）
+    setNumber('rows', 8);
+    setNumber('cols', 6);
+    rect(0, 2).dispatchEvent(new Event('click', { bubbles: true }));
+    rect(0, 3).dispatchEvent(new Event('click', { bubbles: true }));
+    rect(1, 1).dispatchEvent(new Event('click', { bubbles: true }));
+    setNumber('limit', 1);
+    // 行 0 登记列 3，行 1 登记列 1（不同列，不产生相邻行冲突）
+    hookCheckbox(0, 3).click();
+    clickButton('register', 0);
+    hookCheckbox(1, 1).click();
+    clickButton('register', 1);
+    expect(document.querySelectorAll('.banner-warn').length).toBe(0);
+
+    // 改窄到 3 针：行 0 的列 3 实挂落到图外
+    setNumber('cols', 3);
+    expect(document.querySelectorAll('rect.cell').length).toBe(24);
+    // 图外实挂不参与核对：没有核对警告（图外提示横幅不含“核对”字样）
+    expect(document.querySelectorAll('.banner-warn').length).toBe(1);
+    expect(document.querySelector('.banner-warn')!.textContent).toContain('格图之外还藏着登记数据');
+    expect($('.hint-block, .banner-warn').textContent).toContain('放大');
+
+    // 再缩到 3 行：行 1 整行落到图外，窗口内第 3 行（原行 2）成为“下一行待织”但登记被暂停
+    setNumber('rows', 3);
+    expect(document.querySelectorAll('rect.cell').length).toBe(9);
+    const registerBtn = document.querySelector<HTMLButtonElement>(
+      'button[data-action="register"]',
+    )!;
+    expect(registerBtn.disabled).toBe(true);
+    expect(document.body.textContent).toContain('已暂停登记下一行');
+
+    // 放大回去：图外行与图外列逐次恢复，图外提示与核对警告都消失
+    setNumber('rows', 8);
+    setNumber('cols', 6);
+    expect(document.querySelectorAll('rect.cell').length).toBe(48);
+    expect(document.querySelectorAll('.hook-actual').length).toBe(2); // 行0、行1 各一挂
+    expect(document.querySelectorAll('.banner-warn').length).toBe(0);
+  });
+
+  it('已勾选的实挂即使变成非法也能在可见区取消，撤下实挂会清掉图外登记', () => {
+    // 单行 AABBAA、上限 0：缺口列 2、3 都必须挂
+    setNumber('rows', 1);
+    setNumber('cols', 6);
+    rect(0, 2).dispatchEvent(new Event('click', { bubbles: true }));
+    rect(0, 3).dispatchEvent(new Event('click', { bubbles: true }));
+    setNumber('limit', 0);
+    hookCheckbox(0, 2).click();
+    hookCheckbox(0, 3).click();
+    clickButton('register', 0);
+
+    // 改窄到 3 针（AAB）：列 2 在新格图上不再是异色针缺口，实挂变非法
+    setNumber('cols', 3);
+    const illegal = hookCheckbox(0, 2);
+    expect(illegal.checked).toBe(true);
+    expect(illegal.disabled).toBe(false); // 已勾的非法实挂允许取消
+    illegal.click();
+    expect(hookCheckbox(0, 2).checked).toBe(false);
+
+    // 图外还有列 3 的实挂，撤下全部实挂后图外登记也清空
+    const savedBefore = JSON.parse(localStorage.getItem('two-color-weave-planner:v1')!);
+    expect(savedBefore.store.actual[0]).toContain(3);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    clickButton('reset-actual');
+    const savedAfter = JSON.parse(localStorage.getItem('two-color-weave-planner:v1')!);
+    expect(savedAfter.store.actual.every((h: unknown) => h === null)).toBe(true);
+    // 再放大也没有残留实挂圆点
+    setNumber('cols', 6);
+    expect(document.querySelectorAll('.hook-actual').length).toBe(0);
+  });
+
+  it('刷新（重新挂载）后缩小期间藏起的数据仍可放大恢复', () => {
+    setNumber('rows', 2);
+    setNumber('cols', 5);
+    rect(0, 1).dispatchEvent(new Event('click', { bubbles: true }));
+    rect(1, 1).dispatchEvent(new Event('click', { bubbles: true }));
+    setNumber('limit', 1);
+    hookCheckbox(0, 1).click();
+    clickButton('register', 0);
+    hookCheckbox(1, 1).click();
+    clickButton('register', 1);
+    setNumber('cols', 3);
+    setNumber('rows', 1);
+
+    // 重新挂载模拟刷新
+    document.body.innerHTML = '<div id="app"></div>';
+    start();
+    expect(document.querySelectorAll('rect.cell').length).toBe(3); // 仍是 1×3 窗口
+    expect(document.body.textContent).toContain('放大');
+
+    setNumber('rows', 2);
+    setNumber('cols', 5);
+    expect(document.querySelectorAll('rect.cell').length).toBe(10);
+    expect(document.querySelectorAll('.hook-actual').length).toBe(2);
+  });
 });
